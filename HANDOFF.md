@@ -3,6 +3,7 @@
 ## 이어서 할 일
 > 2026-08-02 세션 종료 시 기록
 
+- 북극성·움직이는 축을 규약(`~/projects/agent-orchestration/docs/north-star-convention.md`)에 맞춰 사용자와 정한다 — 후보 한 줄 「한국 사람들이 '법' 관련된 작업을 AI 에이전트로 할 때 설치하게 되는 MCP 의 대표 중 하나가 된다.」 · 축 후보 근거 도달 · 쓰는 곳 · 우회 없음(재는 법·상세 파일 초안은 agent-orchestration `research/2026-11-22-M36-north-star-candidates.md` 「law-mcp」 절). 확정 문구는 사용자 승인 뒤 `CLAUDE.md` 「북극성」 절과 `docs/vision/NORTH-STAR-detail.md` 에 쓰고 `python ~/projects/agent-orchestration/scripts/north_star_check.py --root .` 로 확인 (2026-11-22 · agent-orchestration M36)
 - 사용자 결정을 먼저 받는다: ① `law-mcp` 목 본문 누락을 ordered XML 방식으로 고칠지, ② 노출된 봉인 20건을 ledger `opened` 처리·교체할지 또는 현 세션만 sealed 측정에서 제외할지.
 - ① 승인 시 `/harness-plan`으로 새 milestone을 연다. 첫 leaf는 2026-06-27 시행판 6조문(소득세법 §12·§14·§62·§129, 시행령 §87·§208)의 축약 XML/JSON fixture와 현재 실패하는 순서·누락 테스트 고정이다.
 - 구현 권고는 JSON 목번호 휴리스틱이 아니라 XML 형제 순서(`호 → 해당 목들 → 다음 호`)를 보존하는 공통 ordered parser다. 단건 조회와 `article-index`/`verify_citation`이 같은 본문을 내게 한다.
