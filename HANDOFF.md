@@ -1,6 +1,7 @@
 # HANDOFF — 세션 핸드오프 (git-tracked, session-end 소유)
 
 ## 이어서 할 일
+- Pandex(pandex.io — 26개국 법령·판례 MCP/API, 한국 미수록)의 Vasco Smith 가 12-03 「Your Korean law MCP server」 메일을 보냈다. 답할지·무엇을 줄지(협업·데이터 제공·무시) 판단한다 — https://www.pandex.io/ (2026-12-05 · 메모 처분)
 > 2026-08-02 세션 종료 시 기록
 
 - 북극성·움직이는 축을 규약(`~/projects/agent-orchestration/docs/north-star-convention.md`)에 맞춰 사용자와 정한다 — 후보 한 줄 「한국 사람들이 '법' 관련된 작업을 AI 에이전트로 할 때 설치하게 되는 MCP 의 대표 중 하나가 된다.」 · 축 후보 근거 도달 · 쓰는 곳 · 우회 없음(재는 법·상세 파일 초안은 agent-orchestration `research/2026-11-22-M36-north-star-candidates.md` 「law-mcp」 절). 확정 문구는 사용자 승인 뒤 `CLAUDE.md` 「북극성」 절과 `docs/vision/NORTH-STAR-detail.md` 에 쓰고 `python ~/projects/agent-orchestration/scripts/north_star_check.py --root .` 로 확인 (2026-11-22 · agent-orchestration M36)
