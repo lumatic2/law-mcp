@@ -65,8 +65,8 @@
 ## ROADMAP 운영
 - `ROADMAP.md` 는 current horizon / active milestone 장부이며 150줄 이하로 유지한다.
 - `docs/BACKLOG.md` 는 완료·보류·아카이브된 milestone 압축 이력이다.
-- ROADMAP/BACKLOG 쓰기 소유자는 `/harness` 이다. milestone 완료·compact·horizon-check 는 `/harness` 가 처리한다.
-- `session-end` 는 ROADMAP 을 수정하지 않는다. read-only 로 확인하고 `CLAUDE.local.md` handoff 에만 반영한다.
+- 계획과 실행은 `harness-plan`·`harness-run`, milestone 마감은 `harness-done`이 맡는다.
+- `session-end` 는 ROADMAP 을 읽기 전용으로 확인하고 인계는 `HANDOFF.md`에 남긴다. `CLAUDE.local.md`는 기기별 사실이며 HANDOFF가 없을 때 확인한다.
 
 ## 컨텍스트 갱신 규칙
 - 사용자가 같은 교정을 2회 이상 반복하거나 "항상 ~해줘"·"다시는 ~하지 마" 식으로 말하면, 메모리에 넣지 말고 그 자리에서 이 파일(그리고 이 레포 `AGENTS.md`)에 추가를 제안한다.

@@ -9,12 +9,12 @@
 ## 프로젝트 규칙
 
 이 프로젝트의 상세 규칙·구조·관례는 같은 디렉토리의 `CLAUDE.md`에 있다.
-세션 시작 시 반드시 `./CLAUDE.md` 와 `./ROADMAP.md`(있으면)를 읽고 시작할 것.
+세션 시작 시 `./CLAUDE.md`, `./ROADMAP.md`, `./HANDOFF.md`를 확인하고, HANDOFF가 없으면 `./CLAUDE.local.md`를 확인한다. `CLAUDE.local.md`는 기기별 사실을 담는다.
 
 - `CLAUDE.md`: 프로젝트 기술 스택, 구조, 개발 명령어, 보호 파일 / 금지 사항, 기타 이 프로젝트 고유의 작업 방식
-- `ROADMAP.md`: 현재 horizon·active milestone·다음 할 일. milestone 완료·compact 는 `/harness` 소유
-- `docs/BACKLOG.md`: 완료·보류·아카이브된 milestone 압축 이력. `/harness` 의 ROADMAP.md 150줄 budget 유지용
-- `session-end`: ROADMAP 을 수정하지 않고 read-only 로 확인한 뒤 `CLAUDE.local.md` handoff 에만 반영
+- `ROADMAP.md`: 현재 horizon·active milestone·다음 할 일. 계획과 실행은 `harness-plan`·`harness-run`, 마감은 `harness-done`이 맡는다.
+- `docs/BACKLOG.md`: 완료·보류·아카이브된 milestone 압축 이력.
+- `session-end`: ROADMAP을 읽기 전용으로 확인하고 인계는 `HANDOFF.md`에 남긴다.
 
 `CLAUDE.md`의 내용 중 Claude 전용 도구 호출 규칙은 Codex 환경에 맞게 해석하되, 프로젝트 구조·규칙은 그대로 따른다.
 
