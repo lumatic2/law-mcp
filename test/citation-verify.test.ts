@@ -79,3 +79,26 @@ test("pickExactLawId ignores spacing differences in law names", () => {
   const items = [{ law_id: "009", law_name: "상가건물 임대차보호법" }];
   assert.equal(pickExactLawId(items, "상가건물임대차보호법"), "009");
 });
+
+test("실제 제목이 없으면 번호만 확인하고 인용 제목은 확인 불가로 알린다", () => {
+  const articles = [{ ...ARTICLES[0], title: null }];
+  const result = verifyCitation(articles, "시험법", "21", "임의 제목");
+  assert.equal(result.verdict, "title_mismatch");
+  assert.equal(result.actual_title, null);
+  assert.ok(result.excerpt);
+  assert.match(result.reason, /임의 제목.*확인할 수 없/);
+  assert.equal(verifyCitation(articles, "시험법", "21").verdict, "ok");
+});
+
+test("괄호 속 한자 병기만 생략하고 한글·숫자·영문은 대조한다", () => {
+  for (const extra of ["(처벌 특례)", "（正當방위）", "(2)", "(ABC)", "(正)(특례)"]) {
+    assert.equal(verifyCitation(ARTICLES, "형법", "21", "정당방위" + extra).verdict, "title_mismatch", extra);
+  }
+  assert.equal(isSameTitle("정당(正當)法(法)방위", "정당방위"), false);
+  assert.equal(isSameTitle("정당방위（正當·防衛）", "정당방위"), true);
+  assert.equal(isSameTitle("정당방위(처벌 특례)", "정당방위"), false);
+});
+
+test("빈 인용 제목은 생략과 같이 조문번호만 검증한다", () => {
+  assert.deepEqual(verifyCitation(ARTICLES, "형법", "21", ""), verifyCitation(ARTICLES, "형법", "21"));
+});

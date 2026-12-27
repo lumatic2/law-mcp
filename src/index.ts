@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import axios from "axios";
 import * as z from "zod";
-import { ArticleIndexCache, extractArticles } from "./article-index.js";
+import { ArticleIndexCache, currentArticleDay, extractArticles } from "./article-index.js";
 import { pickExactLawId, verifyCitation } from "./citation-verify.js";
 import { LAW_API_OC, LAW_SERVICE_BASE_URL } from "./config.js";
 import { evaluateLegalRuleIssues, groupLegalRuleIssuesByTerm } from "./legal-rules.js";
@@ -387,6 +387,7 @@ const citationArticleCache = new ArticleIndexCache(20);
  * `law_not_found` 로 판정되게 한다 — upstream 장애를 `ok` 로 오판하지 않기 위함.
  */
 async function loadArticlesForCitation(lawName: string) {
+  const day = currentArticleDay();
   const cached = citationArticleCache.get(lawName);
   if (cached) return cached;
 
@@ -404,7 +405,7 @@ async function loadArticlesForCitation(lawName: string) {
 
   const articles = extractArticles(response.data as Record<string, unknown>);
   if (articles.length === 0) return null;
-  citationArticleCache.set(lawName, articles);
+  citationArticleCache.set(lawName, articles, day);
   return articles;
 }
 
@@ -417,7 +418,7 @@ server.registerTool(
       + "title matches the real one. Use this to catch hallucinated citations like \"형법 제9999조\" or "
       + "a real article number paired with a made-up title. Returns one of: ok, not_found (article "
       + "number does not exist — nearby article numbers are suggested), title_mismatch (article exists "
-      + "but its real title differs), law_not_found (the statute itself could not be resolved, which "
+      + "but its real title differs or is unavailable), law_not_found (the statute itself could not be resolved, which "
       + "also covers upstream lookup failure — never treated as ok).",
     inputSchema: {
       law_name: z.string().min(1).describe("법령명 (예: 형법, 근로기준법)"),

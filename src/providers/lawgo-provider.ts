@@ -52,7 +52,7 @@ import type {
 } from "../types.js";
 import type { LawProvider } from "./law-provider.js";
 import { tokenizeQuery } from "../article-match.js";
-import { ArticleIndexCache, extractArticles, normalizeArticleInput, parseArticleNumbers, readContent } from "../article-index.js";
+import { ArticleIndexCache, currentArticleDay, extractArticles, normalizeArticleInput, parseArticleNumbers, readContent } from "../article-index.js";
 import { rerankByArticleTitle } from "../article-title-signal.js";
 import { vocabGapWarning } from "../vocab-gap.js";
 import { rerankByAiSignal } from "../ranking-signal.js";
@@ -400,25 +400,22 @@ export function pickLawByName(
   items: Array<{ law_id: string; law_name?: string; match_type?: string }>,
   requestedName?: string,
 ): { lawId: string; resolvedName: string | null; loose: boolean; accidental: boolean } {
-  const exact = items.find((item) => item.match_type === "exact");
-  const prefix = items.find((item) => item.match_type === "prefix");
-  if (exact ?? prefix) {
-    const hit = (exact ?? prefix)!;
+  // match_type은 완화된 재검색어 기준일 수 있으므로 원래 요청이 있으면 다시 비교한다.
+  const request = requestedName ? normalizeLawName(requestedName) : null;
+  const match = (item: (typeof items)[number]) => request
+    ? getMatchType(normalizeLawName(item.law_name ?? ""), request)
+    : item.match_type;
+  const hit = items.find((item) => match(item) === "exact")
+    ?? items.find((item) => match(item) === "prefix");
+  if (hit) {
     return { lawId: hit.law_id, resolvedName: hit.law_name ?? null, loose: false, accidental: false };
   }
 
-  const request = requestedName ? normalizeLawName(requestedName) : null;
-
-  // upstream 이 prefix 를 표시하지 않았어도 이름이 요청으로 시작하면 그건 느슨한 사고가 아니다.
-  const startsWith = request
-    ? items.find((item) => item.law_name && normalizeLawName(item.law_name).startsWith(request))
-    : undefined;
-  const picked = startsWith ?? items[0];
+  const picked = items[0];
   const pickedName = picked.law_name ?? null;
 
   const accidental = Boolean(
     request
-      && !startsWith
       && pickedName
       && normalizeLawName(pickedName).includes(request),
   );
@@ -1114,7 +1111,16 @@ export class LawGoProvider implements LawProvider {
     // 행정규칙과 같은 사다리를 쓰게 해 ib3 #6 식 비대칭이 재발하지 않게 한다(LB3 step-1).
     const base = await searchWithLadder(
       query,
-      (q, mode) => this.fetchLawSearchOnce(q, limit, display, mode, options.bodyPool?.maxPages),
+      async (q, mode) => {
+        const result = await this.fetchLawSearchOnce(q, limit, display, mode, options.bodyPool?.maxPages);
+        // 재검색 순위는 유지하되 응답의 match_type은 원래 query와 대조한다.
+        if (q !== query) {
+          for (const item of result.items) {
+            item.match_type = getMatchType(normalizeLawName(item.law_name), normalizeLawName(query));
+          }
+        }
+        return result;
+      },
       {
         primaryZeroWarning: "법령명 검색 0건 → 본문(전문) 검색으로 재시도해 결과를 찾음.",
         bodySearchWarning: BODY_SEARCH_RANK_WARNING,
@@ -1248,7 +1254,7 @@ export class LawGoProvider implements LawProvider {
     keyField: "ID" | "MST",
     efYd?: string,
   ): Promise<Record<string, unknown>> {
-    const cacheKey = `${keyField}:${key}:${efYd ?? ""}`;
+    const cacheKey = `${keyField}:${key}:${efYd ?? `current:${currentArticleDay()}`}`;
     const hit = this.articleRootCache.get(cacheKey);
     if (hit) {
       this.articleRootCache.delete(cacheKey);
@@ -1267,12 +1273,13 @@ export class LawGoProvider implements LawProvider {
 
   /** 조문 인덱스 조회 + 캐시. 실패는 `null` 로 알린다 — 모듈이 그걸 보고 순서를 보존한다. */
   private async fetchArticlesForSignal(lawId: string) {
+    const day = currentArticleDay();
     const cached = this.titleSignalCache.get(lawId);
     if (cached) return cached;
     try {
       const root = await fetchLawArticleRoot(lawId, "ID");
       const articles = extractArticles(root);
-      this.titleSignalCache.set(lawId, articles);
+      this.titleSignalCache.set(lawId, articles, day);
       return articles;
     } catch {
       return null;
@@ -1359,7 +1366,10 @@ export class LawGoProvider implements LawProvider {
 
     const items = [...base.items];
     const replaced = items[target];
-    items[target] = parent;
+    items[target] = {
+      ...parent,
+      match_type: getMatchType(normalizeLawName(parent.law_name), normalizeLawName(base.query)),
+    };
 
     return {
       query: base.query,
@@ -1571,8 +1581,8 @@ export class LawGoProvider implements LawProvider {
     return name && name.trim() ? name.trim() : null;
   }
 
-  private async resolveLawId(lawId: string): Promise<string> {
-    if (/^\d+$/.test(lawId)) return lawId;
+  private async resolveLawId(lawId: string) {
+    if (/^\d+$/.test(lawId)) return { lawId, resolvedName: null };
 
     // ③ `aiSearch` 병합도 끈다 — 주제 검색용 채널이라 법령명 정확일치를 밀어낼 수 있다.
     //    지금은 기본값이 off 라 없어도 같지만, step-4 에서 기본을 켜는 순간 UD0 회귀가 재발한다.
@@ -1607,13 +1617,8 @@ export class LawGoProvider implements LawProvider {
       });
     }
 
-    // 느슨하게 집혔으면 호출자가 경고를 달 수 있게 기록해 둔다.
-    this.looseResolution = picked.loose ? { requested: lawId, resolved: picked.resolvedName } : null;
-    return picked.lawId;
+    return picked;
   }
-
-  /** 직전 이름 해석이 정확일치·prefix 가 아니었을 때의 기록 (경고 부착용). */
-  private looseResolution: { requested: string; resolved: string | null } | null = null;
 
   async getLawArticle(
     lawId: string,
@@ -1623,14 +1628,15 @@ export class LawGoProvider implements LawProvider {
     assertLawApiKey();
 
     // Auto-resolve law name to numeric ID if needed
-    this.looseResolution = null;
-    const resolvedLawId = await this.resolveLawId(lawId);
+    const { lawId: resolvedLawId, resolvedName } = await this.resolveLawId(lawId);
 
     const requestedArticle = parseArticleReference(articleNo);
     const normalizedArticleNo = normalizeArticleInput(articleNo);
 
     // 결함 I: 위임 조회를 지금 시작한다 — 본문 조회와 병렬로 돈다 (startDelegationLookup 주석 참조).
     const delegationsPromise = this.startDelegationLookup(resolvedLawId, requestedArticle);
+    const attach = (result: GetLawArticleResult) =>
+      this.attachDelegations(this.attachLooseResolutionWarning(result, lawId, resolvedName), delegationsPromise);
 
     // 시점 지정 경로 (TV3). 못 맞추면 **현행으로 대체하지 않고 거절한다** —
     // 조용한 현행 반환이 이 milestone 이 없애려는 결함 그 자체다.
@@ -1651,7 +1657,7 @@ export class LawGoProvider implements LawProvider {
       );
       const found = findArticleInRoot(root, requestedArticle, normalizedArticleNo, lawId, articleNo);
       if (!found) return null;
-      const withDelegations = await this.attachDelegations(found, delegationsPromise);
+      const withDelegations = await attach(found);
       return {
         ...withDelegations,
         // 캐시·상류(lsDelegated)에 시점 축이 없다 — 과거 시점 조문에 현행 위임 정보를 조용히
@@ -1669,7 +1675,7 @@ export class LawGoProvider implements LawProvider {
       const exactById = findArticleInRoot(root, requestedArticle, normalizedArticleNo, lawId, articleNo);
       if (exactById) {
         return this.withEffectiveDate(
-          await this.attachDelegations(exactById, delegationsPromise),
+          await attach(exactById),
           root,
         );
       }
@@ -1681,7 +1687,7 @@ export class LawGoProvider implements LawProvider {
     const found = findArticleInRoot(fallbackRoot, requestedArticle, normalizedArticleNo, lawId, articleNo);
     if (!found) return null;
     return this.withEffectiveDate(
-      await this.attachDelegations(found, delegationsPromise),
+      await attach(found),
       fallbackRoot,
     );
   }
@@ -1771,15 +1777,14 @@ export class LawGoProvider implements LawProvider {
     result: GetLawArticleResult,
     delegationsPromise: Promise<DelegatedArticle[]>,
   ): Promise<GetLawArticleResult> {
-    const withWarning = this.attachLooseResolutionWarning(result);
     const delegated = await delegationsPromise;
-    if (delegated.length === 0) return withWarning;
+    if (delegated.length === 0) return result;
     // 결함 D (M3 step-4): `delegated_to` 는 실려 있어도 소비층이 결론에 반영하지 않는다
     // (d05·d09 실측 — 본법·시행령을 회차마다 오간다). 데이터만 싣지 말고 **읽는 법**을 말한다.
     return {
-      ...withWarning,
+      ...result,
       delegated_to: delegated,
-      warnings: [...(withWarning.warnings ?? []), DELEGATION_NOTICE],
+      warnings: [...(result.warnings ?? []), DELEGATION_NOTICE],
     };
   }
 
@@ -1790,16 +1795,21 @@ export class LawGoProvider implements LawProvider {
    * 못한다(그 폴백은 `부가가치세` → `부가가치세법` 같은 조회를 살린다). 대신 **조용하지 않게**
    * 만든다 — 소비 LLM 이 자기가 무엇을 읽고 있는지 알아야 한다.
    */
-  private attachLooseResolutionWarning(result: GetLawArticleResult): GetLawArticleResult {
-    const loose = this.looseResolution;
-    if (!loose || !loose.resolved) return result;
+  private attachLooseResolutionWarning(
+    result: GetLawArticleResult,
+    requested: string,
+    searchName: string | null,
+  ): GetLawArticleResult {
+    if (/^\d+$/.test(requested)) return result;
+    const resolved = result.law_name?.trim() || searchName?.trim();
+    const query = normalizeLawName(requested);
+    if (resolved && query && normalizeLawName(resolved).startsWith(query)) return result;
+    const warning = resolved
+      ? `'${requested}' 는 정확히 일치하는 법령이 없어 '${resolved}' 로 해석함`
+      : `'${requested}' 검색 결과와 상세 응답에서 법령명을 확인할 수 없음`;
     return {
       ...result,
-      warnings: [
-        ...(result.warnings ?? []),
-        `'${loose.requested}' 는 정확히 일치하는 법령이 없어 '${loose.resolved}' 로 해석함`
-          + " — 의도한 법령이 맞는지 확인할 것.",
-      ],
+      warnings: [...(result.warnings ?? []), warning + " — 의도한 법령이 맞는지 확인할 것."],
     };
   }
 

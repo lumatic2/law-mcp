@@ -1,6 +1,9 @@
+import { extractArticles } from "../src/article-index.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import axios from "axios";
 import {
+  LawGoProvider,
   bridgeThenRelaxSearch,
   countNameTokenMatches,
   decodeHtmlEntities,
@@ -282,4 +285,25 @@ test("mapNtsPrecedentDetail full text has no leftover HTML entities", () => {
 
   assert.equal(result.판례내용, "변론종결 2025. 9. 25. 주 문");
   assert.equal(result.판례내용?.includes("&nbsp;"), false);
+});
+
+test("한국 자정에 현행 전문과 제목 신호를 갱신하고 지정 시행판은 유지한다", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T14:59:59Z") });
+  let version = "이전";
+  t.mock.method(axios, "get", async () => ({
+    status: 200,
+    data: { 법령: { 조문: { 조문단위: [{ 조문번호: "1", 조문내용: version, 조문제목: version }] } } },
+  }));
+  const provider = new LawGoProvider();
+  const read = async () => {
+    const current = await provider["fetchArticleRootCached"]("1", "ID");
+    const signal = await provider["fetchArticlesForSignal"]("1");
+    const past = await provider["fetchArticleRootCached"]("1", "ID", "20250101");
+    return [extractArticles(current)[0].text, signal?.[0].title, extractArticles(past)[0].text];
+  };
+  assert.deepEqual(await read(), ["이전", "이전", "이전"]);
+  version = "개정";
+  assert.deepEqual(await read(), ["이전", "이전", "이전"]);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(await read(), ["개정", "개정", "이전"]);
 });

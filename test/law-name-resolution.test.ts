@@ -152,3 +152,21 @@ test("정확일치가 있으면 느슨한 해석이 아니다", () => {
   assert.equal(picked.loose, false);
   assert.equal(picked.lawId, "111");
 });
+
+test("완화 검색의 exact와 prefix는 원래 요청과 다르면 경고 대상이다", () => {
+  for (const [law_name, match_type] of [["법인세법", "exact"], ["법인세법 시행령", "prefix"]]) {
+    const picked = pickLawByName([{ law_id: "1", law_name, match_type }], "법인세법 시헹령");
+    assert.equal(picked.loose, true);
+    assert.equal(picked.resolvedName, law_name);
+    assert.equal(picked.accidental, false);
+  }
+});
+
+test("완화 질의의 exact보다 원래 이름에 맞는 후보가 우선이다", () => {
+  const picked = pickLawByName([
+    { law_id: "1", law_name: "법인세법", match_type: "exact" },
+    { law_id: "2", law_name: "법인세법 시행령", match_type: "prefix" },
+  ], "법인세법시행령");
+  assert.equal(picked.lawId, "2");
+  assert.equal(picked.loose, false);
+});

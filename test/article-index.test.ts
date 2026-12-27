@@ -120,3 +120,13 @@ test("ArticleIndexCache returns undefined on miss and refreshes on overwrite", (
   assert.equal(cache.size, 1);
   assert.equal(cache.get("A")?.[0].text, "new");
 });
+
+test("인용 조문 인덱스는 한국 자정에 만료된다", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T14:59:59Z") });
+  const cache = new ArticleIndexCache();
+  cache.set("시험법", [{ article_no: "1", display: "제1조", title: "이전", text: "본문" }]);
+  assert.equal(cache.get("시험법")?.[0].title, "이전");
+  t.mock.timers.tick(1000);
+  assert.equal(cache.get("시험법"), undefined);
+  assert.equal(cache.has("시험법"), false);
+});

@@ -187,6 +187,11 @@ export function extractArticles(root: Record<string, unknown>): IndexedArticle[]
   return articles;
 }
 
+/** 현행판은 한국 자정에 바뀐다. 조회 시작일로 저장해 자정을 넘긴 응답도 구분한다. */
+export function currentArticleDay(): number {
+  return Math.floor((Date.now() + 9 * 3_600_000) / 86_400_000);
+}
+
 /**
  * 법령 조문 배열의 LRU 캐시. 프로세스 생존 동안만 유지하며 영속 색인은 두지 않는다
  * (계획 결정: 영속 색인은 설치·갱신 부담을 만들어 "누구나 붙이는 MCP" 목표와 충돌).
@@ -197,17 +202,19 @@ export class ArticleIndexCache {
   constructor(private readonly maxEntries = 20) {}
 
   get(lawId: string): IndexedArticle[] | undefined {
-    const hit = this.store.get(lawId);
+    const key = `${currentArticleDay()}:${lawId}`;
+    const hit = this.store.get(key);
     if (!hit) return undefined;
     // 최근 사용을 뒤로 보내 LRU 순서를 유지한다.
-    this.store.delete(lawId);
-    this.store.set(lawId, hit);
+    this.store.delete(key);
+    this.store.set(key, hit);
     return hit;
   }
 
-  set(lawId: string, articles: IndexedArticle[]): void {
-    if (this.store.has(lawId)) this.store.delete(lawId);
-    this.store.set(lawId, articles);
+  set(lawId: string, articles: IndexedArticle[], day = currentArticleDay()): void {
+    const key = `${day}:${lawId}`;
+    if (this.store.has(key)) this.store.delete(key);
+    this.store.set(key, articles);
     while (this.store.size > this.maxEntries) {
       const oldest = this.store.keys().next().value;
       if (oldest === undefined) break;
@@ -220,6 +227,6 @@ export class ArticleIndexCache {
   }
 
   has(lawId: string): boolean {
-    return this.store.has(lawId);
+    return this.store.has(`${currentArticleDay()}:${lawId}`);
   }
 }

@@ -14,7 +14,7 @@ export type CitationVerdict =
   | "ok"
   /** 법령은 있으나 그 조문이 없음 — 전형적인 조문번호 환각 */
   | "not_found"
-  /** 조문은 있으나 인용된 제목이 다름 — 전형적인 조문제목 환각 */
+  /** 조문은 있으나 인용된 제목이 다르거나 실제 제목이 없음 — 전형적인 조문제목 환각 */
   | "title_mismatch"
   /** 법령 자체를 못 찾음 */
   | "law_not_found";
@@ -53,7 +53,9 @@ export function canonicalArticleNo(value: string): string {
 export function isSameTitle(left: string, right: string): boolean {
   const normalize = (value: string) =>
     value
-      .replace(/[(（][^)）]*[)）]/g, "")
+      .replace(/[(（]([^()（）]+)[)）]/gu, (whole, inner: string) =>
+        /^[\p{Script=Han}\p{P}\s]+$/u.test(inner) ? "" : whole,
+      )
       .replace(/[^\p{L}\p{N}]/gu, "")
       .toLowerCase();
   return normalize(left) === normalize(right);
@@ -127,14 +129,17 @@ export function verifyCitation(
 
   const excerpt = found.text.replace(/\s+/g, " ").slice(0, 160);
 
-  if (citedTitle && found.title && !isSameTitle(citedTitle, found.title)) {
+  // 빈 문자열은 제목 생략과 같이 조문번호만 검증한다.
+  if (citedTitle && (!found.title || !isSameTitle(citedTitle, found.title))) {
     return {
       law_name: lawName,
       article,
       verdict: "title_mismatch",
       actual_title: found.title,
       excerpt,
-      reason: `${article} 은(는) 실재하지만 제목이 '${found.title}' 이다 — 인용된 '${citedTitle}' 과(와) 다르다.`,
+      reason: !found.title
+        ? `${article} 은(는) 실재하지만 원문에 제목이 없어 인용된 '${citedTitle}'을(를) 확인할 수 없다.`
+        : `${article} 은(는) 실재하지만 제목이 '${found.title}' 이다 — 인용된 '${citedTitle}' 과(와) 다르다.`,
     };
   }
 
