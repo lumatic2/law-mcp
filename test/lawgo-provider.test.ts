@@ -5,11 +5,67 @@ import {
   countNameTokenMatches,
   decodeHtmlEntities,
   extractNtstDcmIdFromLocation,
+  findArticleInRoot,
   isNtsPlaceholderContent,
   mapNtsPrecedentDetail,
+  normalizeArticleInput,
+  parseArticleReference,
   relaxQuery,
 } from "../src/providers/lawgo-provider.js";
 import { bridgeTerm } from "../src/term-bridge.js";
+
+test("항·호를 적어도 가지번호까지의 조만 찾아 조 전체를 돌려준다", () => {
+  const root = {
+    법령: {
+      조문: {
+        조문단위: [
+          { 조문번호: "21", 조문내용: "제21조" },
+          { 조문번호: "2", 조문내용: "제2조", 항: [{ 항내용: "① 첫 항" }, { 항내용: "② 둘째 항" }] },
+          { 조문번호: "2", 조문가지번호: "3", 조문내용: "제2조의3" },
+        ],
+      },
+    },
+  };
+  for (const [input, key, content] of [
+    ["제2조 1항", "2:0", "제2조\n① 첫 항\n② 둘째 항"],
+    ["2조1항", "2:0", "제2조\n① 첫 항\n② 둘째 항"],
+    ["제2조 제1항", "2:0", "제2조\n① 첫 항\n② 둘째 항"],
+    ["제2조의3 제1항 제2호", "2:3", "제2조의3"],
+    ["제2조의3 12항", "2:3", "제2조의3"],
+  ]) {
+    const ref = parseArticleReference(input);
+    const found = findArticleInRoot(root, ref, normalizeArticleInput(input), "001565", input);
+    assert.equal(found?.content, content, input);
+    assert.equal(ref?.matchKey, key, input);
+    assert.match(found?.warnings?.join(" ") ?? "", /조 전체/, input);
+  }
+});
+
+test("조문 번호의 기존 표기를 유지하고 다른 숫자를 이어 붙이지 않는다", () => {
+  for (const input of ["제21조", "21", "002100"]) {
+    assert.equal(parseArticleReference(input)?.matchKey, "21:0", input);
+  }
+  for (const input of ["제2조의3", "2의3", "2-3", "000203"]) {
+    assert.equal(parseArticleReference(input)?.matchKey, "2:3", input);
+  }
+  assert.equal(parseArticleReference("2", "3")?.matchKey, "2:3");
+  assert.equal(parseArticleReference("제2조1"), null);
+  assert.equal(parseArticleReference("제2 1조"), null);
+});
+
+test("가지번호와 항·호 사이에 구분이 없으면 숫자를 임의로 나누지 않는다", () => {
+  const inputs = ["제2조의312항", "제2조의31호", "제2조-312항"];
+  assert.deepEqual(inputs.map((input) => parseArticleReference(input)), [null, null, null]);
+  assert.equal(parseArticleReference("제2조의31제2항")?.matchKey, "2:31");
+  assert.equal(parseArticleReference("제2조의3 1호")?.matchKey, "2:3");
+});
+
+test("별도 가지번호에서도 항·호 숫자를 이어 붙이지 않는다", () => {
+  assert.equal(parseArticleReference("2", "3 제1항")?.matchKey, "2:3");
+  assert.equal(parseArticleReference("2", "03 12항 제2호")?.matchKey, "2:3");
+  assert.equal(parseArticleReference("2", "3 1"), null);
+  assert.equal(parseArticleReference("2", "31호"), null);
+});
 
 test("extractNtstDcmIdFromLocation reads ntstDcmId from an NTS redirect", () => {
   const location = "https://taxlaw.nts.go.kr/qt/USEQTA002P.do?ntstDcmId=200000000000014819";

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ArticleIndexCache, extractArticles } from "../src/article-index.js";
+import { verifyCitation } from "../src/citation-verify.js";
 
 // 법제처 lawService(target=law) 응답 축약형 — 조문단위/항/호 구조와 비조문("전문") 행을 함께 담는다.
 const LAW_ROOT = {
@@ -64,6 +65,19 @@ test("extractArticles handles branch article numbers and nested 호/목", () => 
   assert.equal(특수상해.display, "제258조의2");
   assert.ok(특수상해.text.includes("첫째 호 내용"));
   assert.ok(특수상해.text.includes("가. 목 내용"));
+});
+
+test("인덱스와 인용 검증에서 항·호를 조 번호나 가지번호에 이어 붙이지 않는다", () => {
+  const 조문단위 = [
+    { 조문번호: "제2조 1항", 조문내용: "제2조" },
+    { 조문번호: "2", 조문가지번호: "3 제1항", 조문내용: "제2조의3" },
+    { 조문번호: "제4조의5 제1항 제2호", 조문내용: "제4조의5" },
+    { 조문번호: "제2조의312항", 조문내용: "구분 없는 숫자" },
+    { 조문번호: "2", 조문가지번호: "3 1", 조문내용: "분리된 숫자" },
+  ];
+  const articles = extractArticles({ 법령: { 조문: { 조문단위 } } });
+  assert.equal(verifyCitation(articles, "예시법", "제21조").verdict, "not_found");
+  assert.deepEqual(articles.map((article) => article.display), ["제2조", "제2조의3", "제4조의5"]);
 });
 
 // Failure probe: 조문 구조가 없는 응답에서 예외 없이 빈 배열

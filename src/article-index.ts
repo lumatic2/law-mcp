@@ -123,6 +123,33 @@ function collectArticleText(joObj: Record<string, unknown>): string {
   return parts.join("\n").trim();
 }
 
+function withoutArticleDetail(value: string): string {
+  const compact = value.trim().replace(/\s*([제조의항호-])\s*/g, "$1");
+  // 항·호의 첫 숫자는 조, 제 또는 공백 바로 뒤에만 온다. '의312항'은 쪼개지 않는다.
+  return compact.replace(/(?:(?<=조)|제|\s+)(?:\d+항(?:제?\d+호)?|\d+호)$/, "");
+}
+
+export function normalizeArticleInput(value: string): string {
+  return withoutArticleDetail(value).replace(/^제/, "").replace(/조[의-]/, "의").replace(/조$/, "");
+}
+
+/** 단건 조회와 인덱스가 조문번호와 별도 가지번호를 같은 기준으로 읽는다. */
+export function parseArticleNumbers(value: string, fallbackBranch?: string | null) {
+  const normalized = normalizeArticleInput(value);
+  const match = normalized.match(/^(\d{4})(\d{2})$/) ?? normalized.match(/^(\d+)(?:[의-](\d+))?$/);
+  if (!match) return null;
+
+  const main = Number(match[1]);
+  let branch = Number(match[2] ?? 0);
+  if (fallbackBranch) {
+    const digits = withoutArticleDetail(fallbackBranch).match(/^[의-]?(\d+)$/);
+    if (!digits) return null;
+    branch = Number(digits[1]);
+  }
+  if (!Number.isFinite(main) || main <= 0 || !Number.isFinite(branch) || branch < 0) return null;
+  return { main, branch };
+}
+
 /**
  * 법령 상세 응답(root)을 조문 배열로 분해한다.
  * 조문 구조가 없는 응답(빈 법령·행정규칙형)은 빈 배열 — 예외를 던지지 않는다.
@@ -141,10 +168,9 @@ export function extractArticles(root: Record<string, unknown>): IndexedArticle[]
 
     const rawNo = pickString(joObj, ARTICLE_NUMBER_KEYS);
     if (!rawNo) continue;
-    const branchRaw = pickString(joObj, ARTICLE_BRANCH_KEYS);
-    const branch = branchRaw ? Number(branchRaw.replace(/\D/g, "")) : 0;
-    const main = Number(String(rawNo).replace(/\D/g, ""));
-    if (!Number.isFinite(main) || main <= 0) continue;
+    const numbers = parseArticleNumbers(rawNo, pickString(joObj, ARTICLE_BRANCH_KEYS));
+    if (!numbers) continue;
+    const { main, branch } = numbers;
 
     const article_no = branch > 0 ? `${main}의${branch}` : `${main}`;
     const text = collectArticleText(joObj);

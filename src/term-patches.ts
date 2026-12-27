@@ -87,16 +87,6 @@ function pickParticle(lastChar: string, particle: string): string {
   }
 }
 
-function polishKoreanParticles(text: string): string {
-  return text.replace(
-    /([가-힣])(은|는|이|가|을|를|과|와|으로|로)(?=$|[^가-힣])/g,
-    (_whole, lastChar: string, particle: string) => {
-      const corrected = pickParticle(lastChar, particle);
-      return `${lastChar}${corrected}`;
-    },
-  );
-}
-
 async function findDictionarySuggestion(term: string): Promise<string | null> {
   if (!NIKL_API_KEY) return null;
 
@@ -124,12 +114,25 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function replaceWholeTerm(text: string, before: string, after: string): string {
+function termPattern(term: string): string {
+  // 제12조 의2·제12조-2도 가지조문이다. 탐지와 치환에서 같은 경계를 쓴다.
+  return escapeRegExp(term) + (/\d\s*조$/.test(term) ? "(?!\\s*[의-]\\s*\\d)" : "");
+}
+
+function* replaceWholeTerm(text: string, before: string, after: string) {
   const pattern = new RegExp(
-    `(^|[^${TERM_BOUNDARY_CLASS}])(${escapeRegExp(before)})(?=$|[^${TERM_BOUNDARY_CLASS}]|(?:${KOREAN_PARTICLE_PATTERN}))`,
+    `(^|[^${TERM_BOUNDARY_CLASS}])${termPattern(before)}`
+    + `(?=$|[^${TERM_BOUNDARY_CLASS}]|${KOREAN_PARTICLE_PATTERN})`
+    + "(?:(은|는|이|가|을|를|과|와|으로|로)(?![가-힣]))?",
     "g",
   );
-  return text.replace(pattern, (_, prefix: string) => `${prefix}${after}`);
+  const lastChar = after.slice(-1);
+  for (const match of text.matchAll(pattern)) {
+    const start = match.index + match[1].length;
+    const particle = match[2] ?? "";
+    const suffix = /[가-힣]/.test(lastChar) ? pickParticle(lastChar, particle) : particle;
+    yield { start, end: start + before.length + particle.length, value: after + suffix };
+  }
 }
 
 export async function suggestTermPatches(params: {
@@ -153,6 +156,8 @@ export async function suggestTermPatches(params: {
 
   const ruleIssues = evaluateLegalRuleIssues(baseTerms, profile, customReplacements);
   for (const issue of ruleIssues) {
+    // 원문에서 잘린 토큰은 가지번호까지 확인한다. 직접 입력한 terms는 그대로 검사한다.
+    if (!terms.length && !new RegExp(termPattern(issue.term)).test(text)) continue;
     patches.push({
       before: issue.term,
       after: issue.suggested,
@@ -166,7 +171,7 @@ export async function suggestTermPatches(params: {
   if (text) {
     for (const rule of allRules) {
       if (!rule.bad) continue;
-      if (text.includes(rule.bad)) {
+      if (new RegExp(termPattern(rule.bad)).test(text)) {
         patches.push({
           before: rule.bad,
           after: rule.good,
@@ -216,20 +221,29 @@ export async function suggestTermPatches(params: {
   let patchedText: string | undefined;
   let appliedPatchCount: number | undefined;
 
-  if (text && finalPatches.length > 0) {
-    // Replace longer terms first to avoid partial-overlap replacement.
+  if (params.text !== undefined) {
+    // 원문에서 긴 용어부터 조사까지 자리를 정한다. 바뀐 문구는 다시 검사하지 않는다.
     const ordered = [...finalPatches].sort((a, b) => b.before.length - a.before.length);
-    let next = text;
+    const edits: { start: number; end: number; value: string }[] = [];
+    const taken = new Uint8Array(text.length);
     let count = 0;
     for (const patch of ordered) {
       if (!patch.before || patch.before === patch.after) continue;
-      const replaced = replaceWholeTerm(next, patch.before, patch.after);
-      if (replaced !== next) {
-        count += 1;
-        next = replaced;
+      const previous = edits.length;
+      for (const edit of replaceWholeTerm(text, patch.before, patch.after)) {
+        if (taken.subarray(edit.start, edit.end).includes(1)) continue;
+        taken.fill(1, edit.start, edit.end);
+        edits.push(edit);
       }
+      if (edits.length > previous) count += 1;
     }
-    patchedText = polishKoreanParticles(next);
+    let cursor = 0;
+    patchedText = "";
+    for (const edit of edits.sort((a, b) => a.start - b.start)) {
+      patchedText += text.slice(cursor, edit.start) + edit.value;
+      cursor = edit.end;
+    }
+    patchedText += text.slice(cursor);
     appliedPatchCount = count;
   }
 

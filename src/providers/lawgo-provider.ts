@@ -52,7 +52,7 @@ import type {
 } from "../types.js";
 import type { LawProvider } from "./law-provider.js";
 import { tokenizeQuery } from "../article-match.js";
-import { ArticleIndexCache, extractArticles, readContent } from "../article-index.js";
+import { ArticleIndexCache, extractArticles, normalizeArticleInput, parseArticleNumbers, readContent } from "../article-index.js";
 import { rerankByArticleTitle } from "../article-title-signal.js";
 import { vocabGapWarning } from "../vocab-gap.js";
 import { rerankByAiSignal } from "../ranking-signal.js";
@@ -233,38 +233,12 @@ function getMatchRank(matchType: MatchType): number {
   }
 }
 
-export function normalizeArticleInput(value: string): string {
-  const compact = value.replace(/\s+/g, "");
-  const explicitMatch = compact.match(/^제?(\d+)조(?:의(\d+))?$/);
-  if (explicitMatch) {
-    return explicitMatch[2] ? `${explicitMatch[1]}의${explicitMatch[2]}` : explicitMatch[1];
-  }
-  return compact.replace(/^제/, "").replace(/조/g, "").replace(/항$/, "");
-}
+export { normalizeArticleInput };
 
 export function parseArticleReference(value: string, fallbackBranch?: string | null): ArticleReference | null {
-  const normalized = normalizeArticleInput(value);
-  if (!normalized) return null;
-
-  let main = 0;
-  let branch = 0;
-
-  if (/^\d{6}$/.test(normalized)) {
-    main = Number(normalized.slice(0, 4));
-    branch = Number(normalized.slice(4, 6));
-  } else {
-    const match = normalized.match(/^(\d+)(?:(?:의|-)(\d+))?$/);
-    if (!match) return null;
-    main = Number(match[1]);
-    branch = match[2] ? Number(match[2]) : 0;
-  }
-
-  if (fallbackBranch) {
-    const branchDigits = fallbackBranch.replace(/\D/g, "");
-    if (branchDigits) branch = Number(branchDigits);
-  }
-
-  if (!Number.isFinite(main) || main <= 0 || !Number.isFinite(branch) || branch < 0) return null;
+  const numbers = parseArticleNumbers(value, fallbackBranch);
+  if (!numbers) return null;
+  const { main, branch } = numbers;
 
   return {
     display: branch > 0 ? `${main}의${branch}` : `${main}`,
@@ -870,7 +844,7 @@ export function findArticleInRoot(
       article_no: originalArticleNo,
       title: pickString(joObj, ["조문제목", "JO_TITLE", "title"]),
       content,
-      warnings: [],
+      warnings: /[항호]/.test(originalArticleNo) ? ["항·호를 지정해도 해당 조 전체를 반환합니다."] : [],
     };
   }
 
