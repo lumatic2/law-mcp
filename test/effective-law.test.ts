@@ -77,6 +77,14 @@ test("정확한 날짜를 주면 그대로 쓴다 — 구분자는 흡수한다"
  * 가장 중요한 계약. 해석할 수 없으면 **null 이고, 호출자는 현행으로 대체하면 안 된다.**
  * 닫는 기준 3 의 "조용한 현행 반환 0건"이 여기서 시작된다.
  */
+test("달력에 없는 날짜는 거절하고 윤년의 2월 29일은 받는다", () => {
+  for (const date of ["2023-02-29", "20240431", "2100.02.29"]) {
+    assert.equal(resolveAsOf(date), null, date);
+  }
+  assert.equal(resolveAsOf("2024-02-29")?.asOfDate, "20240229");
+  assert.equal(resolveAsOf("20000229")?.asOfDate, "20000229");
+});
+
 test("해석할 수 없는 시점은 null 이다 — 현행으로 대체하지 않는다", () => {
   for (const bad of ["작년", "최근", "", "  ", "23", "2023년 1기", "abcd", "2023-13-01", "2023-01-32"]) {
     assert.equal(resolveAsOf(bad), null, `'${bad}' 는 해석 불가여야 한다`);

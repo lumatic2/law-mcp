@@ -737,14 +737,38 @@ async function fetchLawArticleRoot(
  * `lsHistory` 는 HTML, `lsHstInf` 는 0건, `eflawJo` 는 빈 응답이다(실측).
  */
 async function fetchLawVersions(lawName: string): Promise<LawVersion[]> {
-  const root = await fetchLawApi(LAW_SEARCH_BASE_URL, {
-    OC: LAW_API_OC,
-    target: EFFECTIVE_LAW_TARGET,
-    type: "JSON",
-    query: lawName,
-    display: "100",
-  });
-  const rows = toArray(asObject(asObject(root).LawSearch).law);
+  const display = 100;
+  const rows: unknown[] = [];
+  const seenVersions = new Set<string>();
+  let total: number | undefined;
+  for (let page = 1; ; page++) {
+    const root = await fetchLawApi(LAW_SEARCH_BASE_URL, {
+      OC: LAW_API_OC,
+      target: EFFECTIVE_LAW_TARGET,
+      type: "JSON",
+      query: lawName,
+      display: String(display),
+      page,
+    });
+    const search = asObject(root.LawSearch);
+    const batch = toArray(search.law);
+    // totalCnt는 법령명 일치 여부를 가리기 전의 검색 건수다.
+    const count = pickString(search, ["totalCnt", "TotalCnt"]) ?? pickString(root, ["totalCnt"]);
+    // 일부 행만 겹쳐도 총 건수만으로는 누락된 시행판이 없는지 알 수 없다.
+    for (const raw of batch) {
+      const row = asObject(raw);
+      const id = String(row.법령일련번호 ?? "").trim();
+      seenVersions.add(JSON.stringify([id, String(row.시행일자 ?? ""), id ? null : row.법령명한글]));
+    }
+    if (count !== null) total ??= Number(count);
+    if ((count !== null && (!Number.isSafeInteger(total) || Number(count) !== total))
+      || (total !== undefined && (rows.length + batch.length > total || (!batch.length && rows.length < total)))
+      || seenVersions.size !== rows.length + batch.length) {
+      throw buildUpstreamError("시행 연혁 페이지를 모두 확인할 수 없다.", "LAW_API_TEMPORARY_ERROR", true);
+    }
+    rows.push(...batch);
+    if (total === undefined ? batch.length < display : rows.length === total) break;
+  }
   return rows
     .map((raw) => asObject(raw))
     .filter((row) => String(row.법령명한글 ?? "") === lawName)
@@ -1058,7 +1082,7 @@ export class LawGoProvider implements LawProvider {
       parentLaw?: { enabled?: boolean };
       /**
        * 1위 법령의 시행 연혁을 함께 낸다 (TV3 step-3). **기본 꺼짐** —
-       * 켜면 검색 1회당 API 호출이 1 늘어나므로, 시점을 안 묻는 대다수 검색에
+       * 켜면 연혁 페이지마다 API 호출이 1회 늘어나므로, 시점을 안 묻는 대다수 검색에
        * 비용을 얹지 않는다(plan 비용 예산: 시점 미지정 경로 호출 증가 0).
        */
       includeHistory?: boolean;

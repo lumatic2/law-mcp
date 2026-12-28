@@ -102,7 +102,10 @@ export function resolveAsOf(asOf: string): AsOfResolution | null {
     const year = Number(y);
     // 법제처 연혁이 닿지 않는 범위는 거절한다. 조용히 현행을 주는 것보다 낫다.
     if (year < 1948 || year > 2100) return null;
-    if (Number(m) < 1 || Number(m) > 12 || Number(d) < 1 || Number(d) > 31) return null;
+    const month = Number(m);
+    if (month < 1 || month > 12) return null;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    if (Number(d) < 1 || Number(d) > lastDay) return null;
     return { asOfDate: `${y}${m}${d}`, rule: `${y}-${m}-${d} 시점에 시행 중이던 법령` };
   }
 

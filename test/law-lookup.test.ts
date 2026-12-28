@@ -38,6 +38,59 @@ test("숫자 ID의 법령명을 확인하지 못하면 as_of 요청에 캐시된
   assert.equal(reads, 2);
 });
 
+function mockHistory(t: TestContext, mode: "normal" | "repeat" | "overlap" = "normal") {
+  const pages: number[] = [];
+  const first = Array.from({ length: 100 }, (_, i) => ({
+    법령명한글: i === 0 ? "시험법" : "시험법 시행령", 시행일자: "20250101", 법령일련번호: String(i + 10),
+  }));
+  const last = { 법령명한글: "시험법", 시행일자: "20230101", 법령일련번호: "9" };
+  t.mock.method(axios, "get", async (_, { params }) => {
+    if (params.target === "eflaw" && params.query) {
+      const page = Number(params.page ?? 1);
+      pages.push(page);
+      const law = page === 1 || mode === "repeat" ? first : mode === "overlap" ? [first[0], last] : last;
+      return { status: 200, data: { LawSearch: { totalCnt: mode === "repeat" ? "200" : mode === "overlap" ? "102" : "101", law } } };
+    }
+    if (params.query) return { status: 200, data: { LawSearch: { law: [{ 법령ID: "1", 법령명한글: "시험법" }] } } };
+    return { status: 200, data: { 법령: {
+      기본정보: { 법령명_한글: "시험법" },
+      조문: { 조문단위: [{ 조문번호: "1", 조문내용: [params.MST, params.efYd].join("/") }] },
+    } } };
+  });
+  return { provider: new LawGoProvider(undefined, async () => ({})), pages };
+}
+
+test("as_of는 두 번째 페이지의 시행판 번호와 시행일로 본문을 받는다", async (t) => {
+  const { provider, pages } = mockHistory(t);
+  const result = await provider.getLawArticle("1", "1", { asOf: "2023" });
+  assert.equal(result?.content, "9/20230101");
+  assert.deepEqual(pages, [1, 2]);
+});
+
+test("연혁은 전체 검색 건수로 페이지를 넘기고 같은 이름의 시행판만 싣는다", async (t) => {
+  const { provider, pages } = mockHistory(t);
+  const result = await provider.searchLaw("시험법", { includeHistory: true, aiSearch: { enabled: false }, termBoost: { enabled: false } });
+  assert.deepEqual(result.items[0].history?.map(v => v.시행일자), ["20250101", "20230101"]);
+  assert.deepEqual(pages, [1, 2]);
+});
+
+test("두 번째 페이지가 첫 페이지의 반복이면 불완전한 시행판을 확정하지 않는다", async (t) => {
+  const { provider } = mockHistory(t, "repeat");
+  await assert.rejects(provider.getLawArticle("1", "1", { asOf: "2025" }), { code: "LAW_API_TEMPORARY_ERROR" });
+});
+
+test("연혁 페이지가 일부 겹치면 기준일에 맞는 시행판을 확정하지 않는다", async (t) => {
+  const { provider } = mockHistory(t, "overlap");
+  await assert.rejects(provider.getLawArticle("1", "1", { asOf: "2024" }), { code: "LAW_API_TEMPORARY_ERROR" });
+});
+
+test("연혁 페이지가 일부 겹치면 기본 검색 결과에 불완전한 연혁을 싣지 않는다", async (t) => {
+  const { provider } = mockHistory(t, "overlap");
+  const result = await provider.searchLaw("시험법", { includeHistory: true, aiSearch: { enabled: false }, termBoost: { enabled: false } });
+  assert.equal(result.items[0].law_name, "시험법");
+  assert.equal(result.items[0].history, undefined);
+});
+
 test("동시 숫자 ID 조회가 이름 조회의 최종 경고를 지우지 않는다", async (t) => {
   let otherWarnings: string[] | undefined;
   const provider = mockLookup(t, "법인세법", "법인세법", async () => {
