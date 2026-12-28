@@ -188,6 +188,45 @@ test("lookupTermLinkage serves repeat lookups from cache without extra upstream 
   assert.deepEqual(calls, { search: 1, linked: 1 }, "2·3회차는 캐시 히트 — 추가 호출 0");
 });
 
+test("검색결과개수가 1인데 용어 배열이 비면 다시 검색하고 정상 1건을 캐시한다", async () => {
+  const cache = new TermLinkageCache();
+  const terms: { 법령용어명: string; 조문간관계링크: string }[] = [];
+  const { calls, fetcher } = fetcherOf(
+    { lstrmAISearch: { 검색결과개수: "1", 법령용어: terms } },
+    { lstrmRltJoService: { 법령용어: { 연계법령: [{ 법령명: "시험법", 조번호: "3" }] } } },
+  );
+  assert.deepEqual((await lookupTermLinkage("시험용어", fetcher, cache)).laws, []);
+  assert.deepEqual(calls, { search: 1, linked: 0 });
+  terms.push({ 법령용어명: "시험용어", 조문간관계링크: "...MST=1" });
+  const recovered = await lookupTermLinkage("시험용어", fetcher, cache);
+  assert.deepEqual(calls, { search: 2, linked: 1 });
+  assert.equal(recovered.laws[0]?.articles[0]?.display, "제3조");
+  assert.deepEqual(await lookupTermLinkage("시험용어", fetcher, cache), recovered);
+  assert.deepEqual(calls, { search: 2, linked: 1 });
+});
+
+test("검색결과개수가 0인데 일치 행이 있으면 연계하지 않고 다음 검색에서 복구한다", async () => {
+  const cache = new TermLinkageCache();
+  const search = { 검색결과개수: "0", 법령용어: [{ 법령용어명: "시험용어", 조문간관계링크: "...MST=1" }] };
+  const { calls, fetcher } = fetcherOf(
+    { lstrmAISearch: search },
+    { lstrmRltJoService: { 법령용어: { 연계법령: [{ 법령명: "시험법", 조번호: "1" }] } } },
+  );
+  assert.deepEqual((await lookupTermLinkage("시험용어", fetcher, cache)).laws, []);
+  assert.deepEqual(calls, { search: 1, linked: 0 });
+  search.검색결과개수 = "1";
+  assert.equal((await lookupTermLinkage("시험용어", fetcher, cache)).laws[0]?.articles[0]?.display, "제1조");
+  assert.deepEqual(calls, { search: 2, linked: 1 });
+});
+
+test("검색결과개수가 0이고 용어 배열이 비면 캐시한다", async () => {
+  const cache = new TermLinkageCache();
+  const { calls, fetcher } = fetcherOf({ lstrmAISearch: { 검색결과개수: "0", 법령용어: [] } }, {});
+  await lookupTermLinkage("시험용어", fetcher, cache);
+  assert.deepEqual((await lookupTermLinkage("시험용어", fetcher, cache)).laws, []);
+  assert.deepEqual(calls, { search: 1, linked: 0 });
+});
+
 // 빈 결과도 캐시한다 — 0건 용어를 매번 다시 묻지 않기 위함.
 test("lookupTermLinkage caches misses too", async () => {
   const cache = new TermLinkageCache(10);

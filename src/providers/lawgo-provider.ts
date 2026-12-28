@@ -825,6 +825,20 @@ function extractFullArticleContent(joObj: Record<string, unknown>): string {
   return parts.join("\n").trim();
 }
 
+const BASIC_LAW_NAME_KEYS = ["법령명_한글", "법령명한글", "법령명"];
+
+function articleLaw(root: Record<string, unknown>) {
+  return asObject(root.법령 ?? root.law ?? root.Law ?? asObject(root.LawService).법령);
+}
+
+function hasConflictingLawId(law: Record<string, unknown>, requestedId: string) {
+  // 법령일련번호(MST)는 시행판 번호이므로 법령ID와 비교하지 않는다.
+  return [law, asObject(law.기본정보)].some((obj) => {
+    const id = pickString(obj, ["법령ID"]);
+    return id !== null && id !== requestedId;
+  });
+}
+
 export function findArticleInRoot(
   root: Record<string, unknown>,
   requestedArticle: ArticleReference | null,
@@ -832,7 +846,7 @@ export function findArticleInRoot(
   fallbackLawId: string,
   originalArticleNo: string,
 ): GetLawArticleResult | null {
-  const lawObj = asObject(root.법령 ?? root.law ?? root.Law ?? asObject(root.LawService).법령);
+  const lawObj = articleLaw(root);
   const joContainer = asObject(lawObj.조문 ?? lawObj.jo ?? lawObj.article);
   const joList = toArray(joContainer.조문단위 ?? joContainer.unit ?? joContainer.items);
 
@@ -861,7 +875,7 @@ export function findArticleInRoot(
       // `기본정보.법령명_한글`(언더스코어 포함)에 실린다 — 최상위 키만 보면 null 이 되어
       // 소비 에이전트가 "무슨 법의 제N조인지"를 응답만으로 못 읽는다(실측 재현: 001586 제59조).
       law_name: pickString(lawObj, ["법령명한글", "법령명", "name"])
-        ?? pickString(asObject(lawObj.기본정보), ["법령명_한글", "법령명한글", "법령명"]),
+        ?? pickString(asObject(lawObj.기본정보), BASIC_LAW_NAME_KEYS),
       article_no: originalArticleNo,
       title: pickString(joObj, ["조문제목", "JO_TITLE", "title"]),
       content,
@@ -1588,9 +1602,9 @@ export class LawGoProvider implements LawProvider {
       type: "JSON",
       ID: resolvedLawId,
     });
-    const basic = asObject(asObject(asObject(root).법령).기본정보);
-    const name = pickString(basic, ["법령명_한글", "법령명한글"]);
-    return name && name.trim() ? name.trim() : null;
+    const lawObj = articleLaw(root);
+    if (hasConflictingLawId(lawObj, resolvedLawId)) return null;
+    return pickString(asObject(lawObj.기본정보), BASIC_LAW_NAME_KEYS);
   }
 
   private async resolveLawId(lawId: string) {
@@ -1674,6 +1688,13 @@ export class LawGoProvider implements LawProvider {
         "MST",
         resolved.version.시행일자,
       );
+      if (/^\d+$/.test(lawId) && hasConflictingLawId(articleLaw(root), resolvedLawId)) {
+        throw createMcpError({
+          code: "LAW_VERSION_NOT_FOUND",
+          message: `"${options.asOf}" 시점의 본문이 요청한 법령ID "${resolvedLawId}"와 일치하지 않는다.`,
+          retryable: false,
+        });
+      }
       const found = findArticleInRoot(root, requestedArticle, normalizedArticleNo, lawId, articleNo);
       if (!found) return null;
       const withDelegations = await attach(found);

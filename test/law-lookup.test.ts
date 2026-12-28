@@ -38,13 +38,19 @@ test("숫자 ID의 법령명을 확인하지 못하면 as_of 요청에 캐시된
   assert.equal(reads, 2);
 });
 
-function mockHistory(t: TestContext, mode: "normal" | "repeat" | "overlap" = "normal") {
+function mockHistory(t: TestContext, mode: "normal" | "repeat" | "overlap" | "nested" | "wrongVersion" = "normal", basic: Record<string, string> = { 법령명_한글: "시험법" }) {
   const pages: number[] = [];
   const first = Array.from({ length: 100 }, (_, i) => ({
     법령명한글: i === 0 ? "시험법" : "시험법 시행령", 시행일자: "20250101", 법령일련번호: String(i + 10),
   }));
   const last = { 법령명한글: "시험법", 시행일자: "20230101", 법령일련번호: "9" };
   t.mock.method(axios, "get", async (_, { params }) => {
+    if (mode === "nested" && params.ID === "1") {
+      return { status: 200, data: { LawService: { 법령: {
+        기본정보: basic,
+        조문: { 조문단위: [{ 조문번호: "1", 조문내용: "현행" }] },
+      } } } };
+    }
     if (params.target === "eflaw" && params.query) {
       const page = Number(params.page ?? 1);
       pages.push(page);
@@ -53,7 +59,7 @@ function mockHistory(t: TestContext, mode: "normal" | "repeat" | "overlap" = "no
     }
     if (params.query) return { status: 200, data: { LawSearch: { law: [{ 법령ID: "1", 법령명한글: "시험법" }] } } };
     return { status: 200, data: { 법령: {
-      기본정보: { 법령명_한글: "시험법" },
+      기본정보: { 법령명_한글: "시험법", 법령ID: mode === "wrongVersion" && params.MST ? "2" : undefined },
       조문: { 조문단위: [{ 조문번호: "1", 조문내용: [params.MST, params.efYd].join("/") }] },
     } } };
   });
@@ -65,6 +71,30 @@ test("as_of는 두 번째 페이지의 시행판 번호와 시행일로 본문�
   const result = await provider.getLawArticle("1", "1", { asOf: "2023" });
   assert.equal(result?.content, "9/20230101");
   assert.deepEqual(pages, [1, 2]);
+});
+
+test("숫자 ID의 as_of는 LawService 안의 기본정보에서도 법령명을 찾는다", async (t) => {
+  const { provider, pages } = mockHistory(t, "nested");
+  const result = await provider.getLawArticle("1", "1", { asOf: "2023" });
+  assert.equal(result?.content, "9/20230101");
+  assert.deepEqual(pages, [1, 2]);
+});
+
+test("숫자 ID와 중첩 기본정보의 법령ID가 다르면 연혁을 검색하지 않는다", async (t) => {
+  const { provider, pages } = mockHistory(t, "nested", { 법령ID: "2", 법령명_한글: "시험법" });
+  await assert.rejects(provider.getLawArticle("1", "1", { asOf: "2023" }), { code: "LAW_VERSION_NOT_FOUND" });
+  assert.deepEqual(pages, []);
+});
+
+test("숫자 ID와 과거 본문의 법령ID가 다르면 조문을 반환하지 않는다", async (t) => {
+  const { provider } = mockHistory(t, "wrongVersion");
+  await assert.rejects(provider.getLawArticle("1", "1", { asOf: "2023" }), { code: "LAW_VERSION_NOT_FOUND" });
+});
+
+test("중첩 기본정보의 법령명만으로 현행과 과거 조문을 찾는다", async (t) => {
+  const { provider } = mockHistory(t, "nested", { 법령ID: "1", 법령명: "시험법" });
+  assert.equal((await provider.getLawArticle("1", "1"))?.law_name, "시험법");
+  assert.equal((await provider.getLawArticle("1", "1", { asOf: "2023" }))?.content, "9/20230101");
 });
 
 test("연혁은 전체 검색 건수로 페이지를 넘기고 같은 이름의 시행판만 싣는다", async (t) => {

@@ -183,6 +183,11 @@ export async function lookupTermLinkage(
     const searchRoot = asObject(await fetcher.searchTerm(term));
     const search = asObject(searchRoot.lstrmAISearch);
     if (searchRoot.error || search.error) return result;
+    const rows = search.법령용어;
+    const hasRows = Array.isArray(rows) ? rows.length > 0 : rows != null;
+    const zeroCount = pickString(search, "검색결과개수") === "0";
+    // 건수와 행 유무가 모순되면 연계 조회와 캐시 저장을 모두 건너뛴다.
+    if ((zeroCount && hasRows) || (!zeroCount && !hasRows)) return result;
     const mst = pickExactTermMst(searchRoot, term);
     if (mst) {
       const linkRoot = asObject(await fetcher.fetchLinkedArticles(mst));
@@ -194,10 +199,7 @@ export async function lookupTermLinkage(
       if (!result.laws.length && !(Array.isArray(rows) && rows.length === 0)) return result;
     } else {
       // 정상 0건·부분일치만 캐시한다. 정확히 일치한 행의 링크가 깨졌다면 다시 조회한다.
-      const rows = search.법령용어;
-      if (rows == null) {
-        if (pickString(search, "검색결과개수") !== "0") return result;
-      } else {
+      if (hasRows) {
         for (const row of Array.isArray(rows) ? rows : [rows]) {
           const name = pickString(asObject(row), "법령용어명");
           if (!name || normalizeTerm(name) === key) return result;
