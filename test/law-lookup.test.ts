@@ -22,6 +22,22 @@ function mockLookup(t: TestContext, searchName?: string, detailName?: string, on
   return new LawGoProvider(undefined, async () => ({}));
 }
 
+test("숫자 ID의 법령명을 확인하지 못하면 as_of 요청에 캐시된 현행 조문을 주지 않는다", async (t) => {
+  const current = { 법령: {
+    기본정보: { 법령명_한글: "소득세법", 시행일자: "20260101" },
+    조문: { 조문단위: [{ 조문번호: "55", 조문내용: "현행 본문" }] },
+  } };
+  let reads = 0;
+  t.mock.method(axios, "get", async () => ({ status: 200, data: ++reads === 1 ? current : {} }));
+  const provider = new LawGoProvider(undefined, async () => ({}));
+  assert.equal((await provider.getLawArticle("001565", "제55조"))?.content, "현행 본문");
+  await assert.rejects(
+    provider.getLawArticle("001565", "제55조", { asOf: "2023" }),
+    { code: "LAW_VERSION_NOT_FOUND", message: /001565.*2023/ },
+  );
+  assert.equal(reads, 2);
+});
+
 test("동시 숫자 ID 조회가 이름 조회의 최종 경고를 지우지 않는다", async (t) => {
   let otherWarnings: string[] | undefined;
   const provider = mockLookup(t, "법인세법", "법인세법", async () => {

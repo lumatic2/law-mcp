@@ -1647,6 +1647,13 @@ export class LawGoProvider implements LawProvider {
     const asOfPlan = options.asOf && asOfLawName
       ? this.resolveAsOfVersion(asOfLawName, options.asOf)
       : null;
+    if (options.asOf && !asOfPlan) {
+      throw createMcpError({
+        code: "LAW_VERSION_NOT_FOUND",
+        message: `법령ID "${resolvedLawId}"의 법령명을 확인하지 못해 "${options.asOf}" 시점의 시행판을 찾을 수 없다. 현행 법령을 대신 주지 않는다.`,
+        retryable: false,
+      });
+    }
     const resolved = asOfPlan ? await asOfPlan : null;
 
     if (resolved) {
