@@ -831,11 +831,13 @@ function articleLaw(root: Record<string, unknown>) {
   return asObject(root.법령 ?? root.law ?? root.Law ?? asObject(root.LawService).법령);
 }
 
-function hasConflictingLawId(law: Record<string, unknown>, requestedId: string) {
+function hasConflictingLawId(law: Record<string, unknown>, requestedId: string, fromName = false) {
   // 법령일련번호(MST)는 시행판 번호이므로 법령ID와 비교하지 않는다.
   return [law, asObject(law.기본정보)].some((obj) => {
     const id = pickString(obj, ["법령ID"]);
-    return id !== null && id !== requestedId;
+    if (id === null || id === requestedId) return false;
+    // 이름 조회에서는 앞의 0만 다른 표기를 새로 거절하지 않는다. 숫자 직접 조회는 그대로 둔다.
+    return !fromName || id.replace(/^0+(?=\d)/, "") !== requestedId.replace(/^0+(?=\d)/, "");
   });
 }
 
@@ -923,6 +925,8 @@ function buildAuthorityWarning(descriptor: SourceDescriptor, items: SourceItem[]
 }
 
 export class LawGoProvider implements LawProvider {
+  // 공개 검색 결과의 law_id에는 시행판 번호도 들어간다. 원문에 법령ID가 있는 행만 대조한다.
+  private readonly explicitLawIds = new WeakSet<object>();
   private readonly linkageCache = new TermLinkageCache(200);
 
   /** 용어 연계 조회 경로. 테스트에서 fixture 를 주입할 수 있게 생성자로 받는다. */
@@ -1080,7 +1084,10 @@ export class LawGoProvider implements LawProvider {
         return left._sortIndex - right._sortIndex;
       })
       .slice(0, limit)
-      .map(({ _sortRank, _sortIndex, _normalizedLawLength, _nameTokenMatches, ...item }) => item);
+      .map(({ _sortRank, _sortIndex, _normalizedLawLength, _nameTokenMatches, ...item }) => {
+        if (pickString(asObject(lawRows[_sortIndex]), ["법령ID"])) this.explicitLawIds.add(item);
+        return item;
+      });
 
     const total = Number.isFinite(totalCount) ? totalCount : items.length;
 
@@ -1608,7 +1615,7 @@ export class LawGoProvider implements LawProvider {
   }
 
   private async resolveLawId(lawId: string) {
-    if (/^\d+$/.test(lawId)) return { lawId, resolvedName: null };
+    if (/^\d+$/.test(lawId)) return { lawId, resolvedName: null, explicitId: true };
 
     // ③ `aiSearch` 병합도 끈다 — 주제 검색용 채널이라 법령명 정확일치를 밀어낼 수 있다.
     //    지금은 기본값이 off 라 없어도 같지만, step-4 에서 기본을 켜는 순간 UD0 회귀가 재발한다.
@@ -1643,7 +1650,8 @@ export class LawGoProvider implements LawProvider {
       });
     }
 
-    return picked;
+    const selected = result.items.find(item => item.law_id === picked.lawId && item.law_name === picked.resolvedName);
+    return { ...picked, explicitId: !!selected && this.explicitLawIds.has(selected) };
   }
 
   async getLawArticle(
@@ -1654,7 +1662,7 @@ export class LawGoProvider implements LawProvider {
     assertLawApiKey();
 
     // Auto-resolve law name to numeric ID if needed
-    const { lawId: resolvedLawId, resolvedName } = await this.resolveLawId(lawId);
+    const { lawId: resolvedLawId, resolvedName, explicitId } = await this.resolveLawId(lawId);
 
     const requestedArticle = parseArticleReference(articleNo);
     const normalizedArticleNo = normalizeArticleInput(articleNo);
@@ -1688,7 +1696,7 @@ export class LawGoProvider implements LawProvider {
         "MST",
         resolved.version.시행일자,
       );
-      if (/^\d+$/.test(lawId) && hasConflictingLawId(articleLaw(root), resolvedLawId)) {
+      if (explicitId && hasConflictingLawId(articleLaw(root), resolvedLawId, !/^\d+$/.test(lawId))) {
         throw createMcpError({
           code: "LAW_VERSION_NOT_FOUND",
           message: `"${options.asOf}" 시점의 본문이 요청한 법령ID "${resolvedLawId}"와 일치하지 않는다.`,
