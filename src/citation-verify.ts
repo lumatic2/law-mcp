@@ -7,7 +7,7 @@
  *
  * 조문 인덱스(article-index)가 이미 있으므로 판정은 로컬 대조로 끝난다.
  */
-import type { IndexedArticle } from "./article-index.js";
+import { parseArticleNumbers, type IndexedArticle } from "./article-index.js";
 
 export type CitationVerdict =
   /** 조문이 실재하고(제목을 준 경우) 제목도 일치 */
@@ -38,11 +38,14 @@ export type CitationCheck = {
  * 가지번호는 "제839조의2" → "839의2" 로 — `조$` 만 벗기면 "839조의2" 가 남아 인덱스 키와 안 맞는다.
  */
 export function canonicalArticleNo(value: string): string {
-  return value
-    .replace(/\s+/g, "")
-    .replace(/^제/, "")
-    .replace(/조의/, "의")
-    .replace(/조$/, "");
+  // 단건 조회는 항·호를 떼지만 인용 검증은 확인하지 못한 세부 번호를 무시하지 않는다.
+  if (/[항호]/.test(value)) return value;
+  const numbers = parseArticleNumbers(value);
+  if (!numbers) return value;
+  const { main, branch } = numbers;
+  // 6자리 코드의 00만 본조다. 명시한 의0·-0을 본조로 바꾸지 않는다.
+  if (branch === 0 && /[의-]/.test(value)) return value;
+  return branch > 0 ? `${main}의${branch}` : String(main);
 }
 
 /**
@@ -61,6 +64,10 @@ export function isSameTitle(left: string, right: string): boolean {
   return normalize(left) === normalize(right);
 }
 
+export function normalizeCitationLawName(value: string): string {
+  return value.replace(/·/g, "ㆍ").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+}
+
 /**
  * 인용 검증용 법령 해석 — **완전일치만 채택한다.**
  *
@@ -73,9 +80,10 @@ export function pickExactLawId(
   items: Array<{ law_id: string; law_name: string }>,
   requestedName: string,
 ): string | null {
-  const normalize = (value: string) => value.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
-  const target = normalize(requestedName);
-  const exact = items.find((item) => normalize(item.law_name) === target);
+  const target = normalizeCitationLawName(requestedName);
+  if (!target.replace(/ㆍ/g, "")) return null;
+  const exact = items.find((item) => item.law_name === requestedName)
+    ?? items.find((item) => normalizeCitationLawName(item.law_name) === target);
   return exact?.law_id ?? null;
 }
 

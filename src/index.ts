@@ -3,10 +3,11 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import axios from "axios";
 import * as z from "zod";
 import { ArticleIndexCache, currentArticleDay, extractArticles } from "./article-index.js";
-import { pickExactLawId, verifyCitation } from "./citation-verify.js";
+import { normalizeCitationLawName, pickExactLawId, verifyCitation } from "./citation-verify.js";
 import { LAW_API_OC, LAW_SERVICE_BASE_URL } from "./config.js";
 import { evaluateLegalRuleIssues, groupLegalRuleIssuesByTerm } from "./legal-rules.js";
 import { createMcpError, toMcpErrorResponse } from "./mcp-error.js";
+import { parentLawName } from "./parent-law.js";
 import { LawGoProvider } from "./providers/lawgo-provider.js";
 import { suggestTermPatches } from "./term-patches.js";
 import type { BatchValidateLegalTermsResult } from "./types.js";
@@ -392,7 +393,11 @@ async function loadArticlesForCitation(lawName: string) {
   if (cached) return cached;
 
   // 완전일치만 채택한다 — 폴백이 준 "비슷한" 법령으로 대조하면 거짓 ok 가 나온다(2026-07-21 실측).
-  const search = await provider.searchLaw(lawName, { limit: 5 });
+  const search = await provider.searchLaw(lawName, {
+    limit: 5,
+    // 하위법령을 인용했을 때는 정확히 찾은 후보를 본법으로 교체하지 않는다.
+    parentLaw: { enabled: !parentLawName(normalizeCitationLawName(lawName)) },
+  });
   const lawId = pickExactLawId(search.items, lawName);
   if (!lawId) return null;
 

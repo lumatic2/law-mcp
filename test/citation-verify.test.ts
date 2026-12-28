@@ -102,3 +102,49 @@ test("괄호 속 한자 병기만 생략하고 한글·숫자·영문은 대조�
 test("빈 인용 제목은 생략과 같이 조문번호만 검증한다", () => {
   assert.deepEqual(verifyCitation(ARTICLES, "형법", "21", ""), verifyCitation(ARTICLES, "형법", "21"));
 });
+
+const numbered = [
+  { article_no: "59", display: "제59조", title: "본조", text: "본문" },
+  { article_no: "59의4", display: "제59조의4", title: "시험", text: "본문" },
+];
+
+for (const article of ["제59조의0", "59-0", "제5 9조의4"]) {
+  test(`명시한 가지번호 0이나 분리된 숫자를 합쳐 대조하지 않는다 (${article})`, () => {
+    const result = verifyCitation(numbered, "시험법", article);
+    assert.equal(result.verdict, "not_found");
+    assert.equal(result.article, article);
+  });
+}
+
+test("6자리 코드의 끝 두 자리 00은 본조를 가리킨다", () => {
+  assert.equal(verifyCitation(numbered, "시험법", "005900", "본조").verdict, "ok");
+});
+
+test("가운뎃점 위치를 보존하고 원문이 같은 법령을 우선한다", () => {
+  const plain = { law_id: "1", law_name: "가나법" };
+  const dotted = { law_id: "2", law_name: "가ㆍ나법" };
+  assert.equal(pickExactLawId([plain, dotted], "가ㆍ나법"), "2");
+  assert.equal(pickExactLawId([plain, dotted], "가·나법"), "2");
+  assert.equal(pickExactLawId([dotted], "가나·법"), null);
+  assert.equal(pickExactLawId([{ ...plain, law_name: "가·나법" }, dotted], "가ㆍ나법"), "2");
+});
+
+for (const article of ["59-4", "005904", "제59조의4"]) {
+  test(`가지번호 ${article}는 같은 조문을 대조하고 입력 표기를 보존한다`, () => {
+    const articles = [{ article_no: "59의4", display: "제59조의4", title: "시험", text: "본문" }];
+    const result = verifyCitation(articles, "시험법", article, "시험");
+    assert.equal(result.verdict, "ok");
+    assert.equal(result.article, article);
+    assert.equal(verifyCitation(articles, "시험법", article, "다른 제목").verdict, "title_mismatch");
+    assert.equal(verifyCitation(articles, "시험법", "59-41").verdict, "not_found");
+    assert.equal(verifyCitation(articles, "시험법", "59-4제1항").verdict, "not_found");
+  });
+}
+
+test("법령명 가운뎃점 두 표기는 같아도 시행령과 본법은 구별한다", () => {
+  for (const [left, right] of [["ㆍ", "·"], ["·", "ㆍ"]]) {
+    const items = [{ law_id: "2", law_name: `가${left}나법 시행령` }];
+    assert.equal(pickExactLawId(items, `가${right}나법`), null);
+    assert.equal(pickExactLawId(items, `가${right}나법 시행령`), "2");
+  }
+});
