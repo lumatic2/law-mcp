@@ -17,6 +17,58 @@ import {
 } from "../src/providers/lawgo-provider.js";
 import { bridgeTerm } from "../src/term-bridge.js";
 
+test("단건과 색인이 항 직속 목의 표기·반복·순서와 호 아래 목을 보존한다", () => {
+  const 조문단위 = {
+    조문번호: "2", 조문내용: "제2조",
+    항: [
+      { 항내용: "① 첫 항", 목: [
+        { 목번호: "나.", 목내용: "나. 첫 목" },
+        { 목번호: "가)", 목내용: [["둘째 목", "│칸  유지│"]] },
+        { 목번호: "나.", 목내용: "셋째 목" },
+        { 목번호: "다.", 목내용: "" },
+      ] },
+      { 항내용: "② 둘째 항", 호: { 호내용: "1. 호", 목: { 목내용: "가. 호 아래" } },
+        목: { 목내용: "라. 항 아래" } },
+    ],
+  };
+  const root = { 법령: { 조문: { 조문단위 } } };
+  const expected = "제2조\n① 첫 항\n나. 첫 목\n가) 둘째 목\n│칸  유지│\n나. 셋째 목\n② 둘째 항\n1. 호\n가. 호 아래\n라. 항 아래";
+  const found = findArticleInRoot(root, parseArticleReference("2"), "2", "1", "2");
+  assert.deepEqual([found?.content, extractArticles(root)[0]?.text], [expected, expected]);
+});
+
+test("항 직속 목이 호보다 먼저 오면 두 조회 모두 그 순서와 원래 표기를 유지한다", () => {
+  const 항 = { 목: { 목번호: "가", 목내용: "가. A &amp; B" }, 호: { 호내용: "1. 다음 호" } };
+  const root = { 법령: { 조문: { 조문단위: { 조문번호: "2", 항 } } } };
+  const expected = "가. A &amp; B\n1. 다음 호";
+  const found = findArticleInRoot(root, parseArticleReference("2"), "2", "1", "2");
+  assert.deepEqual([found?.content, extractArticles(root)[0]?.text], [expected, expected]);
+});
+
+test("항 직속 목의 표 앞 공백과 기존 번호를 유지하고 없는 번호는 표 위에 둔다", () => {
+  const 항 = { 목: [
+    { 목번호: "가.", 목내용: "  가. 표 │칸│" },
+    { 목번호: "나", 목내용: "  나. 표 │칸│" },
+    { 목번호: "다.", 목내용: [["  │첫  칸│", "  │둘  칸│"]] },
+  ] };
+  const root = { 법령: { 조문: { 조문단위: { 조문번호: "2", 항 } } } };
+  const expected = "  가. 표 │칸│\n  나. 표 │칸│\n다.\n  │첫  칸│\n  │둘  칸│";
+  const found = findArticleInRoot(root, parseArticleReference("2"), "2", "1", "2");
+  assert.deepEqual([found?.content, extractArticles(root)[0]?.text], [expected, expected]);
+});
+
+test("항 직속 목과 기존 계층이 섞여도 두 조회가 같은 특수문자 표기를 유지한다", () => {
+  const 항 = {
+    항내용: "① A &amp; B",
+    호: { 호내용: "1. A &amp; B", 목: { 목내용: "나. A &amp; B" } },
+    목: { 목내용: "가. A &amp; B" },
+  };
+  const root = { 법령: { 조문: { 조문단위: { 조문번호: "2", 조문내용: "제2조 A &amp; B", 항 } } } };
+  const expected = "제2조 A &amp; B\n① A &amp; B\n1. A &amp; B\n나. A &amp; B\n가. A &amp; B";
+  const found = findArticleInRoot(root, parseArticleReference("2"), "2", "1", "2");
+  assert.deepEqual([found?.content, extractArticles(root)[0]?.text], [expected, expected]);
+});
+
 test("항·호를 적어도 가지번호까지의 조만 찾아 조 전체를 돌려준다", () => {
   const root = {
     법령: {

@@ -94,6 +94,30 @@ function stripTags(value: string): string {
   return value.replace(/<[^>]+>/g, " ");
 }
 
+/** 항 직속 목은 번호로 호를 추정하거나 정렬하지 않고 응답 순서대로 둔다. */
+export function insertParagraphDetails(항Obj: Record<string, unknown>, parts: string[], beforeHo: number): void {
+  const lines: string[] = [];
+  for (const 목 of toArray(항Obj["목"] ?? 항Obj["mok"] ?? 항Obj["detail"])) {
+    const obj = asObject(목);
+    const text = readContent(obj, ["목내용", "MOK_CONTENT", "mok_content"]);
+    if (!text) continue;
+    const number = pickString(obj, ["목번호", "MOK_NO", "mok_no"]);
+    const start = text.trimStart();
+    const labeled = number && start.startsWith(number)
+      && (/[.)]$/.test(number) || /^(?:$|[\s.)])/.test(start.slice(number.length)));
+    if (number && !labeled && isTableSegment(text.split("\n", 1)[0])) {
+      lines.push(number, text);
+    } else {
+      lines.push(number && !labeled ? `${number} ${text}` : text);
+    }
+  }
+  if (!lines.length) return;
+  // JSON에서 확인 가능한 호·목 묶음의 순서만 보존한다.
+  const first = Object.keys(항Obj).find(key => ["호", "ho", "subitem", "목", "mok", "detail"].includes(key) && 항Obj[key] != null);
+  const detailsFirst = first === "목" || first === "mok" || first === "detail";
+  parts.splice(detailsFirst ? beforeHo : parts.length, 0, ...lines);
+}
+
 /** 조문 본문 = 조문내용 + 항/호/목 을 재귀로 이어붙인 텍스트. */
 function collectArticleText(joObj: Record<string, unknown>): string {
   const parts: string[] = [];
@@ -106,6 +130,7 @@ function collectArticleText(joObj: Record<string, unknown>): string {
     const 항내용 = readContent(항Obj, ["항내용", "PARA_CONTENT", "para_content"]);
     if (항내용) parts.push(항내용);
 
+    const beforeHo = parts.length;
     for (const 호 of toArray(항Obj["호"] ?? 항Obj["ho"] ?? 항Obj["subitem"])) {
       const 호Obj = asObject(호);
       const 호내용 = readContent(호Obj, ["호내용", "HO_CONTENT", "ho_content"]);
@@ -116,11 +141,12 @@ function collectArticleText(joObj: Record<string, unknown>): string {
         if (목내용) parts.push(목내용);
       }
     }
+    insertParagraphDetails(항Obj, parts, beforeHo);
   }
 
   // ★ 여기서 `[ \t]+ → " "` 로 접지 않는다 — 접으면 표 칸 정렬이 무너진다.
   //   조각별 정리는 `cleanSegment` 가 이미 했다.
-  return parts.join("\n").trim();
+  return parts.join("\n");
 }
 
 function withoutArticleDetail(value: string): string {

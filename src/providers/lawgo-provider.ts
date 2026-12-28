@@ -52,7 +52,7 @@ import type {
 } from "../types.js";
 import type { LawProvider } from "./law-provider.js";
 import { tokenizeQuery } from "../article-match.js";
-import { ArticleIndexCache, currentArticleDay, extractArticles, normalizeArticleInput, parseArticleNumbers, readContent } from "../article-index.js";
+import { ArticleIndexCache, currentArticleDay, extractArticles, normalizeArticleInput, insertParagraphDetails, parseArticleNumbers, readContent } from "../article-index.js";
 import { rerankByArticleTitle } from "../article-title-signal.js";
 import { vocabGapWarning } from "../vocab-gap.js";
 import { rerankByAiSignal } from "../ranking-signal.js";
@@ -799,30 +799,32 @@ function extractFullArticleContent(joObj: Record<string, unknown>): string {
   // ⚠ `readContent` 를 쓴다 — 배열형 내용(표를 담은 조문)을 잃지 않고, 표 줄은 원문 그대로 둔다.
   //   조문 인덱스(`article-index.ts`)와 **같은 함수**를 써야 두 표면이 같은 본문을 낸다(TV5 DoD ⑤).
   const heading = readContent(joObj, ["조문내용", "JO_CONTENT", "content"]);
-  if (heading) parts.push(decodeHtmlEntities(heading));
+  if (heading) parts.push(heading);
 
   const 항List = toArray((joObj["항"] ?? joObj["para"] ?? joObj["paragraph"]) as unknown);
   for (const 항 of 항List) {
     const 항Obj = asObject(항);
     const 항내용 = readContent(항Obj, ["항내용", "PARA_CONTENT", "para_content"]);
-    if (항내용) parts.push(decodeHtmlEntities(항내용));
+    if (항내용) parts.push(항내용);
 
+    const beforeHo = parts.length;
     const 호List = toArray((항Obj["호"] ?? 항Obj["ho"] ?? 항Obj["subitem"]) as unknown);
     for (const 호 of 호List) {
       const 호Obj = asObject(호);
       const 호내용 = readContent(호Obj, ["호내용", "HO_CONTENT", "ho_content"]);
-      if (호내용) parts.push(decodeHtmlEntities(호내용));
+      if (호내용) parts.push(호내용);
 
       const 목List = toArray((호Obj["목"] ?? 호Obj["mok"] ?? 호Obj["detail"]) as unknown);
       for (const 목 of 목List) {
         const 목Obj = asObject(목);
         const 목내용 = readContent(목Obj, ["목내용", "MOK_CONTENT", "mok_content"]);
-        if (목내용) parts.push(decodeHtmlEntities(목내용));
+        if (목내용) parts.push(목내용);
       }
     }
+    insertParagraphDetails(항Obj, parts, beforeHo);
   }
 
-  return parts.join("\n").trim();
+  return parts.join("\n");
 }
 
 const BASIC_LAW_NAME_KEYS = ["법령명_한글", "법령명한글", "법령명"];
