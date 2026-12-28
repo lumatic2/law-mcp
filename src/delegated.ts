@@ -152,9 +152,16 @@ export async function lookupDelegations(
   let map = cache?.get(lawId);
   if (!map) {
     try {
-      map = extractDelegations(await fetcher(lawId));
+      const root = asObject(await fetcher(lawId));
+      const container = asObject(root.lsDelegated);
+      const law = asObject(container.법령);
+      if (root.error || container.error || law.error) return [];
+      map = extractDelegations(root);
+      // 알 수 없는 응답을 법령 전체의 정상 0건으로 기억하지 않는다.
+      const rows = law.위임조문정보;
+      if (!map.size && !(Array.isArray(rows) && rows.length === 0)) return [];
     } catch {
-      map = new Map();
+      return [];
     }
     cache?.set(lawId, map);
   }

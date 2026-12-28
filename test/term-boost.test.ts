@@ -144,3 +144,27 @@ test("term boost ships the linked article numbers with the promoted law", async 
   assert.deepEqual(result.items[0].linked_articles, ["제23조", "제28조"]);
   assert.equal(result.items[1].linked_articles, undefined, "연계 없는 항목은 필드를 달지 않는다");
 });
+
+test("연계 실패는 같은 검색에서 반복하지 않고 다음 검색에서 복구한다", async () => {
+  let calls = 0;
+  const provider = new LawGoProvider({
+    searchTerm: async () => {
+      calls++;
+      return { lstrmAISearch: { 법령용어: { 법령용어명: "시험용어", 조문간관계링크: "?MST=1" } } };
+    },
+    fetchLinkedArticles: async () => {
+      if (++calls === 2) throw new Error("timeout");
+      const row = { 법령명: "시험법", 조번호: "3", 조문연계용어링크: "?ID=999" };
+      return { lstrmRltJoService: { 법령용어: { 연계법령: row } } };
+    },
+  });
+  (provider as unknown as Record<string, unknown>).fetchLawSearchOnce = async () => ({
+    items: [{ law_id: "111", law_name: "기본법", match_type: "contains" }], total: 1,
+  });
+  const search = () => provider.searchLaw("시험용어", { limit: 3, aiSearch: { enabled: false }, parentLaw: { enabled: false } });
+  const first = await search();
+  assert.equal(calls, 2);
+  assert.equal(first.items[0].law_name, "기본법");
+  assert.deepEqual((await search()).items[0].linked_articles, ["제3조"]);
+  assert.equal(calls, 4);
+});

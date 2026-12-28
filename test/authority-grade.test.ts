@@ -35,6 +35,14 @@ test("법제처 법령해석례도 참고자료 등급이다", () => {
   assert.equal(SOURCE_DESCRIPTORS.expc.authority.grade, "reference_only");
 });
 
+test("감사원 사전컨설팅 의견서는 참고자료로 안내한다", () => {
+  const { grade, note } = SOURCE_DESCRIPTORS.baiPvcs.authority;
+  assert.equal(grade, "reference_only");
+  assert.match(note, /사전컨설팅 의견서/);
+  assert.match(note, /참고자료/);
+  assert.doesNotMatch(note, /종결시킨 판단|선례로 쓴다/);
+});
+
 test("심판례·위원회 판정은 재결 등급이다 — 그 사건을 종결시킨 판단", () => {
   for (const key of ["ttDecc", "acrDecc", "adapDecc", "decc", "nlrc", "ppc", "ftc"]) {
     assert.equal(SOURCE_DESCRIPTORS[key].authority.grade, "adjudication", key);

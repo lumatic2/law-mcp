@@ -149,6 +149,31 @@ test("lookupTermLinkage swallows upstream failures and yields an empty linkage",
   assert.equal((await lookupTermLinkage("부당해고", halfThrowing)).totalLinks, 0);
 });
 
+for (const stage of ["searchTerm", "fetchLinkedArticles"] as const) {
+  for (const failure of ["timeout", "error", "malformed"]) {
+    test(`lookupTermLinkage retries after ${stage} ${failure}`, async () => {
+      const cache = new TermLinkageCache();
+      const { calls, fetcher } = fetcherOf(
+        { lstrmAISearch: { 법령용어: { 법령용어명: "시험용어", 조문간관계링크: "...MST=1" } } },
+        { lstrmRltJoService: { 법령용어: { 연계법령: [{ 법령명: "시험법", 조번호: "3" }] } } },
+      );
+      const failing = { ...fetcher, [stage]: async () => {
+        if (failure === "timeout") throw new Error("timeout");
+        if (failure === "error") return { error: "temporary outage" };
+        return stage === "searchTerm"
+          ? { lstrmAISearch: { 법령용어: {} } }
+          : { lstrmRltJoService: { 법령용어: { 연계법령: "invalid" } } };
+      } };
+      assert.deepEqual((await lookupTermLinkage("시험용어", failing, cache)).laws, []);
+
+      const recovered = await lookupTermLinkage("시험용어", fetcher, cache);
+      assert.equal(recovered.laws[0]?.articles[0]?.display, "제3조");
+      await lookupTermLinkage("시험용어", fetcher, cache);
+      assert.deepEqual(calls, { search: stage === "searchTerm" ? 1 : 2, linked: 1 });
+    });
+  }
+}
+
 test("lookupTermLinkage serves repeat lookups from cache without extra upstream calls", async () => {
   const cache = new TermLinkageCache(10);
   const { calls, fetcher } = fetcherOf(

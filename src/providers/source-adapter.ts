@@ -295,6 +295,7 @@ function committee(
   searchFields: string[],
   detailFields: string[],
   idKeys: string[] = ["결정문일련번호"],
+  authority?: SourceAuthority,
 ): SourceDescriptor {
   return {
     target,
@@ -303,7 +304,7 @@ function committee(
     rowKey: target,
     idKeys,
     titleKeys,
-    authority: {
+    authority: authority ?? {
       grade: "adjudication",
       note: `${label}은(는) 그 사건을 실제로 종결시킨 판단이다. 법원 판례와는 별개 계통이며 같은 쟁점의 선례로 쓴다.`,
     },
@@ -381,6 +382,10 @@ export const COMMITTEE_DESCRIPTORS: Record<string, SourceDescriptor> = {
     ["의견서명", "접수번호", "신청기관명", "회답일자", "개요", "판단기준", "검토결과", "종합의견", "요지"],
     // 이 타깃만 일련번호 필드명이 다르다.
     ["감사원사전컨설팅일련번호"],
+    {
+      grade: "reference_only",
+      note: "감사원 사전컨설팅 의견서는 신청기관에 회신한 참고자료다. 심사청구 결정례로 인용하지 말 것.",
+    },
   ),
 };
 

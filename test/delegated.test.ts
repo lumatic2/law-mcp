@@ -146,12 +146,12 @@ test("같은 법령의 다른 조문은 캐시를 재사용한다", async () => 
   assert.equal(calls, 1, "법령 단위로 한 번만 받는다");
 });
 
-test("빈 결과도 캐시한다", async () => {
+test("정상 위임 0건은 캐시한다", async () => {
   let calls = 0;
   const cache = new DelegationCache();
   const fetcher = async () => {
     calls += 1;
-    throw new Error("HTTP 503");
+    return { lsDelegated: { 법령: { 위임조문정보: [] } } };
   };
 
   await lookupDelegations("999999", "제1조", fetcher, cache);
@@ -159,3 +159,26 @@ test("빈 결과도 캐시한다", async () => {
 
   assert.equal(calls, 1);
 });
+
+for (const failure of ["HTTP 503", "오류 본문", "구조 변경"]) {
+  test("위임 조회 " + failure + " 뒤 같은 법의 두 조문을 복구한다", async () => {
+    const cache = new DelegationCache();
+    let calls = 0;
+    const fetcher = async () => {
+      if (++calls === 1) {
+        if (failure === "HTTP 503") throw new Error(failure);
+        return failure === "오류 본문" ? { error: "temporary outage" } : { lsDelegated: {} };
+      }
+      const 위임정보 = { 위임법령제목: "시험령", 위임법령조문정보: { 위임법령조문번호: "3" } };
+      return { lsDelegated: { 법령: { 위임조문정보: [
+        { 조정보: { 조문번호: "89" }, 위임정보 },
+        { 조정보: { 조문번호: "59", 조문가지번호: "4" }, 위임정보 },
+      ] } } };
+    };
+    const lookup = (article: string) => lookupDelegations("999999", article, fetcher, cache);
+    assert.deepEqual(await lookup("제89조"), []);
+    assert.equal((await lookup("제89조"))[0]?.article, "제3조");
+    assert.equal((await lookup("제59조의4"))[0]?.law, "시험령");
+    assert.equal(calls, 2);
+  });
+}

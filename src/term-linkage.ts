@@ -180,15 +180,33 @@ export async function lookupTermLinkage(
 
   let result: TermLinkage = { ...EMPTY, term };
   try {
-    const searchRoot = await fetcher.searchTerm(term);
+    const searchRoot = asObject(await fetcher.searchTerm(term));
+    const search = asObject(searchRoot.lstrmAISearch);
+    if (searchRoot.error || search.error) return result;
     const mst = pickExactTermMst(searchRoot, term);
     if (mst) {
-      const linkRoot = await fetcher.fetchLinkedArticles(mst);
+      const linkRoot = asObject(await fetcher.fetchLinkedArticles(mst));
+      const service = asObject(linkRoot.lstrmRltJoService);
+      const entry = asObject(service.법령용어);
+      if (linkRoot.error || service.error || entry.error) return result;
       result = extractLinkage(linkRoot, term);
+      const rows = entry.연계법령;
+      if (!result.laws.length && !(Array.isArray(rows) && rows.length === 0)) return result;
+    } else {
+      // 정상 0건·부분일치만 캐시한다. 정확히 일치한 행의 링크가 깨졌다면 다시 조회한다.
+      const rows = search.법령용어;
+      if (rows == null) {
+        if (pickString(search, "검색결과개수") !== "0") return result;
+      } else {
+        for (const row of Array.isArray(rows) ? rows : [rows]) {
+          const name = pickString(asObject(row), "법령용어명");
+          if (!name || normalizeTerm(name) === key) return result;
+        }
+      }
     }
   } catch {
-    // 보조 채널이므로 삼킨다 — 호출자는 빈 결과를 "신호 없음"으로 다룬다.
-    result = { ...EMPTY, term };
+    // 정상 0건과 달리 일시적인 실패는 캐시하지 않아 다음 조회에서 다시 시도한다.
+    return { ...EMPTY, term };
   }
 
   cache?.set(key, result);
